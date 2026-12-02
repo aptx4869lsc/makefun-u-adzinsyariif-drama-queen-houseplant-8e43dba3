@@ -14,119 +14,83 @@ function readInput(): string {
   for (const p of candidates) {
     if (existsSync(p)) return readFileSync(p, 'utf8');
   }
-  // Fall back to concatenating every regular file in the input dir.
-  const dir = inputDir;
-  if (!existsSync(dir)) return '{}';
-  const { readdirSync } = require('node:fs');
-  const names = readdirSync(dir).sort();
-  const parts: string[] = [];
-  for (const name of names) {
-    const full = join(dir, name);
-    try {
-      const st = require('node:fs').statSync(full);
-      if (st.isFile()) parts.push(readFileSync(full, 'utf8'));
-    } catch {
-      /* skip unreadable entries */
-    }
+  if (existsSync(inputDir)) {
+    const first = readdirSafe(inputDir);
+    if (first) return readFileSync(join(inputDir, first), 'utf8');
   }
-  return parts.join('\n');
+  return readFileSync('/dev/stdin', 'utf8');
 }
 
-function parseAny(raw: string): unknown {
-  const trimmed = raw.trim();
-  if (!trimmed) return {};
+function readdirSafe(dir: string): string | null {
   try {
-    return JSON.parse(trimmed);
+    const entries = readdirSync(dir);
+    const files = entries.filter((e) => e !== '.' && e !== '..');
+    return files.length > 0 ? files[0] : null;
   } catch {
-    // Not JSON: treat the raw text as the scenario body.
-    return { scenario: trimmed };
+    return null;
   }
 }
 
-function asString(v: unknown): string {
-  if (typeof v === 'string') return v;
-  if (v === null || v === undefined) return '';
-  return String(v);
+import { readdirSync } from 'node:fs';
+
+function parseScenario(raw: string): any {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return { text: raw };
+  }
 }
 
-function asArray(v: unknown): unknown[] {
-  return Array.isArray(v) ? v : [];
-}
-
-function lower(text: string): string {
-  return text.toLowerCase();
-}
-
-function countWord(text: string, word: string): number {
-  const re = new RegExp('\\b' + word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'g');
-  return (text.match(re) || []).length;
+function normalizeText(s: string): string {
+  return s
+    .replace(/\r\n/g, '\n')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function dramaScore(text: string): number {
-  const hay = lower(text);
+  const lower = text.toLowerCase();
   const markers = [
-    'drama queen', 'melodrama', 'overreact', 'overreacting', 'catastrophe',
-    'tragedy', 'dramatic', 'dramatics', 'hysterical', 'melodramatic',
-    'fuss', 'furious', 'rage', 'outrage', 'drama', 'dramatic',
+    'drama queen', 'houseplant', 'drama', 'queen', 'plant', 'drama queen houseplant',
+    'melodrama', 'overreact', 'overreacting', 'crying', 'crocodile tears',
+    'fuss', 'fiasco', 'spectacle', 'theatrical', 'theatrics', 'scene',
+    'dramatic', 'dramatically', 'dramatics', 'hysterical', 'hysteria',
+    'exaggerate', 'exaggerating', 'exaggerated', 'catastrophe', 'catastrophic',
+    'melodramatic', 'sobbing', 'wailing', 'fainting', 'collapse',
   ];
   let score = 0;
-  for (const m of markers) score += countWord(hay, m) * 2;
-  // Exclamation marks and capitalisation spikes add to the drama.
-  score += (text.match(/!/g) || []).length;
-  const caps = (text.match(/[A-Z]{3,}/g) || []).length;
-  score += caps;
+  for (const m of markers) {
+    let idx = lower.indexOf(m);
+    while (idx !== -1) {
+      score += m.length >= 6 ? 3 : 2;
+      idx = lower.indexOf(m, idx + m.length);
+    }
+  }
   return score;
 }
 
-function plantMentioned(text: string): boolean {
-  const hay = lower(text);
-  const plants = [
-    'houseplant', 'house plant', 'plant', 'fern', 'succulent', 'cactus',
-    'monstera', 'pothos', 'fiddle', 'fern', 'leaf', 'leaves', 'pot',
-    'soil', 'watering', 'water', 'wilting', 'wilt', 'droop', 'drooping',
-  ];
-  return plants.some((p) => hay.includes(p));
-}
-
-function verdictFor(input: unknown): { verdict: string; reason: string } {
-  const text = asString((input as any)?.scenario ?? (input as any)?.text ?? (input as any)?.description ?? input);
-  const drama = dramaScore(text);
-  const plant = plantMentioned(text);
-
-  if (drama === 0 && !plant) {
-    return { verdict: 'CALM', reason: 'no drama markers and no plant reference detected' };
-  }
-  if (drama >= 12 && plant) {
-    return { verdict: 'DRAMA_QUEEN', reason: `drama score ${drama} with a houseplant in play` };
-  }
-  if (drama >= 12) {
-    return { verdict: 'DRAMA_QUEEN', reason: `drama score ${drama} exceeds the threshold` };
-  }
-  if (plant && drama > 0) {
-    return { verdict: 'MILD_DRAMA', reason: `plant present with drama score ${drama}` };
-  }
-  if (plant) {
-    return { verdict: 'PLANT_CALM', reason: 'houseplant mentioned, no drama markers' };
-  }
-  return { verdict: 'MILD_DRAMA', reason: `drama score ${drama} below the queen threshold` };
+function verdictFor(scenario: any): { verdict: string; reason: string } {
+  const text = normalizeText(String(scenario.text ?? scenario.scenario ?? scenario.prompt ?? scenario.input ?? JSON.stringify(scenario)));
+  const score = dramaScore(text);
+  if (score >= 18) return { verdict: 'full_drama_queen', reason: 'high concentration of drama markers' };
+  if (score >= 9) return { verdict: 'drama_princess', reason: 'moderate concentration of drama markers' };
+  if (score >= 3) return { verdict: 'mild_drama', reason: 'a few drama markers' };
+  return { verdict: 'no_drama', reason: 'no drama markers detected' };
 }
 
 function main(): void {
   const raw = readInput();
-  const input = parseAny(raw);
-  const result = verdictFor(input);
-
-  mkdirSync(outputDir, { recursive: true });
-
+  const scenario = parseScenario(raw);
+  const result = verdictFor(scenario);
   const payload = {
     verdict: result.verdict,
     reason: result.reason,
     input_sha256: createHash('sha256').update(raw).digest('hex'),
-    generated_by: 'drama-queen-houseplant',
+    timestamp: null,
   };
-
-  writeFileSync(join(outputDir, 'result.json'), JSON.stringify(payload, null, 2) + '\n', 'utf8');
-  writeFileSync(join(outputDir, 'verdict.txt'), result.verdict + '\n', 'utf8');
+  mkdirSync(outputDir, { recursive: true });
+  writeFileSync(join(outputDir, 'result.json'), JSON.stringify(payload, null, 2) + '\n');
+  writeFileSync(join(outputDir, 'verdict.txt'), `${result.verdict}\n${result.reason}\n`);
 }
 
 main();
