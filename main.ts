@@ -10,12 +10,12 @@ const inputDir = process.env.MAKEFUN_INPUT_DIR || '/input';
 const outputDir = '/output';
 
 function readInput(): string {
-  const candidates = [join(inputDir, 'input.json'), join(inputDir, 'scenario.json'), join(inputDir, 'data.json'), join(inputDir, 'input.txt')];
+  const candidates = [join(inputDir, 'input.json'), join(inputDir, 'scenario.json'), join(inputDir, 'data.json')];
   for (const p of candidates) {
     if (existsSync(p)) return readFileSync(p, 'utf8');
   }
-  // No input file found: read stdin if it is piped, otherwise produce an
-  // empty transcript and exit 0. Never throw ENOENT on /dev/stdin.
+  // No input file found: read from stdin when it is piped, otherwise emit an
+  // empty transcript and exit 0. Never throw ENOENT on a missing /dev/stdin.
   if (!process.stdin.isTTY) {
     try {
       return readFileSync(0, 'utf8');
@@ -26,35 +26,42 @@ function readInput(): string {
   return '';
 }
 
-function sha256(s: string): string {
-  return createHash('sha256').update(s, 'utf8').digest('hex');
+function parseScenario(raw: string): any {
+  if (!raw.trim()) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
 }
 
-function verdict(scenario: any): string {
-  const plant = String(scenario?.plant ?? scenario?.name ?? 'unknown').trim().toLowerCase();
-  const drama = Number(scenario?.drama_level ?? scenario?.drama ?? 0);
-  const care = String(scenario?.care ?? 'neglect').trim().toLowerCase();
-  const dramaWord = drama >= 8 ? 'supreme' : drama >= 5 ? 'high' : drama >= 2 ? 'moderate' : 'low';
-  const careWord = care === 'attentive' ? 'attentive' : care === 'moderate' ? 'moderate' : 'neglect';
-  return `Drama Queen verdict for ${plant}: drama=${dramaWord} (${drama}), care=${careWord}.`;
+function verdictFor(scenario: any): string {
+  const plant = String(scenario.plant ?? scenario.species ?? 'houseplant').toLowerCase();
+  const drama = String(scenario.drama ?? scenario.mood ?? '').toLowerCase();
+  const care = scenario.care ?? scenario.watering ?? null;
+
+  if (drama.includes('drama queen') || drama.includes('melodrama')) {
+    return 'VERDICT: drama-queen — the plant demands attention on its own schedule.';
+  }
+  if (care === null || care === undefined) {
+    return 'VERDICT: neglect-risk — no care plan recorded.';
+  }
+  if (plant.includes('fern') || plant.includes('orchid')) {
+    return 'VERDICT: high-maintenance — humidity and patience required.';
+  }
+  return 'VERDICT: stable — routine care keeps the peace.';
 }
 
 function main(): void {
   const raw = readInput();
-  let scenario: any = {};
-  if (raw.trim().length > 0) {
-    try {
-      scenario = JSON.parse(raw);
-    } catch {
-      scenario = { raw };
-    }
-  }
-  const text = verdict(scenario);
-  const digest = sha256(text);
+  const scenario = parseScenario(raw);
+  const verdict = verdictFor(scenario);
+  const sha = createHash('sha256').update(raw || '').digest('hex');
+
   mkdirSync(outputDir, { recursive: true });
-  writeFileSync(join(outputDir, 'result.json'), JSON.stringify({ verdict: text, sha256: digest }, null, 2) + '\n', 'utf8');
-  writeFileSync(join(outputDir, 'verdict.txt'), text + '\n', 'utf8');
-  writeFileSync(join(outputDir, 'sha256.txt'), digest + '\n', 'utf8');
+  writeFileSync(join(outputDir, 'result.json'), JSON.stringify({ scenario, verdict, sha256: sha }, null, 2) + '\n');
+  writeFileSync(join(outputDir, 'verdict.txt'), verdict + '\n');
+  writeFileSync(join(outputDir, 'sha256.txt'), sha + '\n');
 }
 
 main();

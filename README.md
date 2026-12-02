@@ -11,14 +11,18 @@ output for identical input.
 A JSON object describing the houseplant and optional care plan, e.g.:
 
 ```json
-{ "plant": "monstera", "drama_level": 7, "care": "attentive" }
+{
+  "plant": "fern",
+  "drama": "drama queen",
+  "care": { "water": "weekly" }
+}
 ```
 
-If no input file is present, the entrypoint reads piped stdin; if stdin is a
-TTY it produces an empty transcript and exits 0.
+If no input file is present the entrypoint reads piped stdin; when stdin is a
+TTY it emits an empty transcript and exits 0 (never throws ENOENT).
 
 ## Output
 
-- `/output/result.json` — verdict plus its sha256
-- `/output/verdict.txt` — human-readable verdict
-- `/output/sha256.txt` — sha256 of the verdict text
+- `/output/result.json` — scenario echo, verdict and sha256 of the input.
+- `/output/verdict.txt` — the single-line verdict.
+- `/output/sha256.txt` — sha256 of the raw input.
