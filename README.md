@@ -11,25 +11,14 @@ output for identical input.
 A JSON object describing the houseplant and optional care plan, e.g.:
 
 ```json
-{
-  "plant": "Orchid",
-  "drama": "Drama Queen Houseplant",
-  "care": ["water", "love"]
-}
+{ "plant": "monstera", "drama_level": 7, "care": "attentive" }
 ```
+
+If no input file is present, the entrypoint reads piped stdin; if stdin is a
+TTY it produces an empty transcript and exits 0.
 
 ## Output
 
-- `/output/result.json` — the full deterministic transcript
-- `/output/verdict.txt` — the verdict line
-- `/output/sha256.txt` — sha256 of the transcript
-
-## Run
-
-```
-node main.ts
-```
-
-No arguments are required. The entrypoint never throws on a missing input
-file: it falls back to stdin when available, otherwise emits an empty
-transcript and exits 0.
+- `/output/result.json` — verdict plus its sha256
+- `/output/verdict.txt` — human-readable verdict
+- `/output/sha256.txt` — sha256 of the verdict text
