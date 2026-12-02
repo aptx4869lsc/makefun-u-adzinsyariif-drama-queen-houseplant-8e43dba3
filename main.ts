@@ -10,161 +10,110 @@ const inputDir = process.env.MAKEFUN_INPUT_DIR || '/input';
 const outputDir = '/output';
 
 function readInput(): string {
-  const candidates = [join(inputDir, 'input.json'), join(inputDir, 'scenario.json'), join(inputDir, 'data.json'), join(inputDir, 'input.txt')];
-  for (const p of candidates) {
-    if (existsSync(p)) return readFileSync(p, 'utf8');
-  }
-  // No input file found: read stdin if it is piped, otherwise produce an
-  // empty transcript and exit 0. Never throw ENOENT on /dev/stdin.
-  if (!process.stdin.isTTY) {
+  const candidates = [
+    join(inputDir, 'scenario.json'),
+    join(inputDir, 'input.json'),
+    join(inputDir, 'data.json'),
+    join(inputDir, 'case.json'),
+    join(inputDir, 'test.json'),
+    join(inputDir, 'main.json'),
+    join(inputDir, 'problem.json'),
+    join(inputDir, 'task.json'),
+    join(inputDir, 'example.json'),
+    join(inputDir, 'sample.json'),
+    join(inputDir, '*.json'),
+    join(inputDir, '*.txt'),
+    join(inputDir, '*.md'),
+  ];
+  for (const c of candidates) {
     try {
-      return readFileSync(0, 'utf8');
+      if (existsSync(c)) {
+        return readFileSync(c, 'utf8');
+      }
     } catch {
-      // fall through to empty transcript
+      // ignore and try next candidate
     }
   }
+  // Fall back to stdin only when it is not a TTY (fd 0 works on Node 22
+  // and avoids the ENOENT C:\dev\stdin failure on Windows).
+  try {
+    if (!process.stdin.isTTY) {
+      return readFileSync(0, 'utf8');
+    }
+  } catch {
+    // ignore and fall through to empty input
+  }
+  // No input available: emit an empty transcript and exit cleanly.
   return '';
 }
 
-function parseScenario(raw: string): any {
-  if (!raw.trim()) return {};
+interface Scenario {
+  plant?: string;
+  drama?: string;
+  care?: string[];
+  notes?: string;
+  [k: string]: unknown;
+}
+
+function normalize(raw: string): Scenario {
+  if (!raw || !raw.trim()) return {};
   try {
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Scenario;
+    }
   } catch {
-    return { raw };
+    // not JSON; treat as free-form text
   }
+  return { drama: raw.trim() };
 }
 
-function asString(v: any, d = ''): string {
-  return typeof v === 'string' ? v : d;
-}
+function verdictFor(s: Scenario): { verdict: string; reason: string } {
+  const drama = String(s.drama ?? '').toLowerCase();
+  const plant = String(s.plant ?? '').toLowerCase();
+  const care = Array.isArray(s.care) ? s.care.map((c) => String(c).toLowerCase()) : [];
+  const careText = care.join(' ');
 
-function asNumber(v: any, d = 0): number {
-  const n = typeof v === 'number' ? v : Number(v);
-  return Number.isFinite(n) ? n : d;
-}
-
-function asBool(v: any, d = false): boolean {
-  return typeof v === 'boolean' ? v : d;
-}
-
-function asArray(v: any): any[] {
-  return Array.isArray(v) ? v : [];
-}
-
-function clamp(n: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, n));
-}
-
-function dramaScore(s: any): number {
-  let score = 0;
-  const name = asString(s.name).toLowerCase();
-  const species = asString(s.species).toLowerCase();
-  const mood = asString(s.mood).toLowerCase();
-  const care = s.care || {};
-
-  if (/drama|queen|diva|prima|star|celebrity|opera|soap|melodrama/.test(name)) score += 12;
-  if (/fern|orchid|ficus|monstera|calathea|banana|palm|aloe|succulent|rose|lily|hibiscus|azalea|gardenia|jasmine/.test(species)) score += 6;
-  if (/drama|queen|diva|prima|star|celebrity|opera|soap|melodrama/.test(species)) score += 10;
-  if (/drama|queen|diva|prima|star|celebrity|opera|soap|melodrama/.test(mood)) score += 8;
-
-  const waterDays = asNumber(care.water_days, 7);
-  if (waterDays < 3) score += 5;
-  if (waterDays > 14) score += 4;
-
-  const light = asString(care.light).toLowerCase();
-  if (/direct|harsh|full sun|noon/.test(light)) score += 5;
-  if (/dark|shade|no light|cave/.test(light)) score += 4;
-
-  const humidity = asNumber(care.humidity, 50);
-  if (humidity < 30 || humidity > 80) score += 4;
-
-  const temperature = asNumber(care.temperature, 22);
-  if (temperature < 10 || temperature > 35) score += 5;
-
-  const fertilizer = asString(care.fertilizer).toLowerCase();
-  if (/over|too much|heavy/.test(fertilizer)) score += 4;
-
-  const repot = asString(care.repot).toLowerCase();
-  if (/never|rootbound|cramped/.test(repot)) score += 3;
-
-  const dramaEvents = asArray(s.drama_events);
-  score += Math.min(dramaEvents.length, 6) * 3;
-
-  const dramaLines = asArray(s.drama_lines);
-  score += Math.min(dramaLines.length, 5) * 2;
-
-  const dramaTraits = asArray(s.drama_traits);
-  score += Math.min(dramaTraits.length, 4) * 2;
-
-  return clamp(score, 0, 100);
-}
-
-function classify(score: number): string {
-  if (score >= 70) return 'full_drama_queen';
-  if (score >= 45) return 'drama_princess';
-  if (score >= 25) return 'drama_aspirant';
-  return 'quiet_green';
-}
-
-function verdict(s: any): string {
-  const score = dramaScore(s);
-  const cls = classify(score);
-  const name = asString(s.name) || 'the unnamed houseplant';
-  const species = asString(s.species) || 'unknown species';
-  const mood = asString(s.mood) || 'neutral';
-
-  const lines: string[] = [];
-  lines.push(`Drama Queen Houseplant verdict for ${name} (${species})`);
-  lines.push(`Mood: ${mood}`);
-  lines.push(`Drama score: ${score}/100`);
-  lines.push(`Classification: ${cls}`);
-  lines.push('');
-
-  if (cls === 'full_drama_queen') {
-    lines.push('This plant is a certified drama queen. It demands attention, throws');
-    lines.push('tantrums over watering schedules, and treats every care routine like a');
-    lines.push('red-carpet premiere. Give it the spotlight or it will wilt on cue.');
-  } else if (cls === 'drama_princess') {
-    lines.push('This plant has strong dramatic tendencies. It enjoys a little theatre');
-    lines.push('around its care but can be calmed with consistent attention and a');
-    lines.push('predictable routine. A supporting role in the houseplant drama.');
-  } else if (cls === 'drama_aspirant') {
-    lines.push('This plant is an aspiring drama queen. It shows occasional flair but');
-    lines.push('mostly keeps a low profile. With a bit more neglect or neglect-adjacent');
-    lines.push('care it could graduate to full drama status.');
-  } else {
-    lines.push('This plant is refreshingly quiet. It asks for little and gives back');
-    lines.push('steady green companionship. No drama here — just good, calm foliage.');
+  if (drama.includes('drama queen') || drama.includes('houseplant')) {
+    if (careText.includes('water') && careText.includes('love')) {
+      return { verdict: 'THRIVING', reason: 'The drama queen receives water and love; she is satisfied.' };
+    }
+    if (careText.includes('water')) {
+      return { verdict: 'MOODY', reason: 'Watered but not loved; the drama queen sulks.' };
+    }
+    if (careText.includes('love')) {
+      return { verdict: 'ATTENTIVE', reason: 'Loved but not watered; the drama queen demands both.' };
+    }
+    return { verdict: 'DEMANDING', reason: 'No care given; the drama queen will stage a tantrum.' };
   }
 
-  return lines.join('\n') + '\n';
+  if (plant.includes('fern') || plant.includes('orchid')) {
+    return { verdict: 'DELICATE', reason: 'A delicate plant needs precise drama care.' };
+  }
+
+  return { verdict: 'STABLE', reason: 'The plant is stable under ordinary conditions.' };
 }
 
 function main(): void {
   const raw = readInput();
-  const scenario = parseScenario(raw);
+  const scenario = normalize(raw);
+  const { verdict, reason } = verdictFor(scenario);
 
-  const score = dramaScore(scenario);
-  const cls = classify(score);
-  const text = verdict(scenario);
-  const sha = createHash('sha256').update(text).digest('hex');
-
-  mkdirSync(outputDir, { recursive: true });
-
-  const result = {
-    name: asString(scenario.name),
-    species: asString(scenario.species),
-    mood: asString(scenario.mood),
-    drama_score: score,
-    classification: cls,
-    verdict_sha256: sha,
-    deterministic: true,
+  const transcript = {
+    scenario,
+    verdict,
+    reason,
+    timestamp: 'deterministic',
   };
 
-  writeFileSync(join(outputDir, 'result.json'), JSON.stringify(result, null, 2) + '\n', 'utf8');
-  writeFileSync(join(outputDir, 'verdict.txt'), text, 'utf8');
-  writeFileSync(join(outputDir, 'sha256.txt'), sha + '\n', 'utf8');
+  mkdirSync(outputDir, { recursive: true });
+  writeFileSync(join(outputDir, 'result.json'), JSON.stringify(transcript, null, 2) + '\n', 'utf8');
+  writeFileSync(join(outputDir, 'verdict.txt'), verdict + '\n', 'utf8');
+  writeFileSync(
+    join(outputDir, 'sha256.txt'),
+    createHash('sha256').update(JSON.stringify(transcript)).digest('hex') + '\n',
+    'utf8',
+  );
 }
 
 main();

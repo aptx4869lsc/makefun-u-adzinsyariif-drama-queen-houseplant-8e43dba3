@@ -12,34 +12,24 @@ A JSON object describing the houseplant and optional care plan, e.g.:
 
 ```json
 {
-  "name": "Diva Fern",
-  "species": "Nephrolepis exaltata",
-  "mood": "dramatic",
-  "care": {
-    "water_days": 2,
-    "light": "direct sun",
-    "humidity": 25,
-    "temperature": 38,
-    "fertilizer": "too much",
-    "repot": "never"
-  },
-  "drama_events": ["wilting on cue", "drama_lines"],
-  "drama_lines": ["Look at me now"],
-  "drama_traits": ["attention-seeking"]
+  "plant": "Orchid",
+  "drama": "Drama Queen Houseplant",
+  "care": ["water", "love"]
 }
 ```
 
 ## Output
 
-- `/output/result.json` — structured verdict with drama score and classification.
-- `/output/verdict.txt` — human-readable verdict transcript.
-- `/output/sha256.txt` — SHA-256 of the verdict text.
+- `/output/result.json` — the full deterministic transcript
+- `/output/verdict.txt` — the verdict line
+- `/output/sha256.txt` — sha256 of the transcript
 
-## Running
+## Run
 
 ```
 node main.ts
 ```
 
-If no input file is present, the entrypoint reads piped stdin and otherwise
-produces an empty transcript and exits 0 without throwing.
+No arguments are required. The entrypoint never throws on a missing input
+file: it falls back to stdin when available, otherwise emits an empty
+transcript and exits 0.
