@@ -10,69 +10,84 @@ const inputDir = process.env.MAKEFUN_INPUT_DIR || '/input';
 const outputDir = '/output';
 
 function readInput(): string {
-  for (const name of ['input.json', 'input.txt', 'scenario.json']) {
-    const p = join(inputDir, name);
+  const candidates = [join(inputDir, 'input.json'), join(inputDir, 'scenario.json'), join(inputDir, 'data.json')];
+  for (const p of candidates) {
     if (existsSync(p)) return readFileSync(p, 'utf8');
   }
-  return readFileSync(join(inputDir, 'input'), 'utf8');
-}
-
-function pick(obj: Record<string, unknown>, keys: string[]): string {
-  for (const k of keys) {
-    const v = obj[k];
-    if (typeof v === 'string' && v.trim()) return v.trim();
-    if (typeof v === 'number') return String(v);
+  // Fall back to the first *.json file found in the input directory.
+  if (existsSync(inputDir)) {
+    const entries = readdirSync(inputDir);
+    for (const name of entries.sort()) {
+      if (name.endsWith('.json')) return readFileSync(join(inputDir, name), 'utf8');
+    }
   }
-  return '';
+  return '{}';
 }
 
-function verdictFor(name: string, drama: number, dramaLines: string[]): string {
-  if (dramaLines.length >= 3) return 'full_drama_queen';
-  if (dramaLines.length > 0) return 'mild_drama';
-  if (drama > 0) return 'mild_drama';
-  if (name.length > 0) return 'quiet_plant';
-  return 'unknown';
+function parseScenario(raw: string): any {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
+function asString(v: any, fallback = ''): string {
+  if (typeof v === 'string') return v;
+  if (v === null || v === undefined) return fallback;
+  return String(v);
+}
+
+function asNumber(v: any, fallback = 0): number {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function asArray(v: any): any[] {
+  return Array.isArray(v) ? v : [];
+}
+
+function normalizeText(s: string): string {
+  return s.normalize('NFKC').replace(/\s+/g, ' ').trim();
+}
+
+function sha256(s: string): string {
+  return createHash('sha256').update(s, 'utf8').digest('hex');
+}
+
+function verdictFor(scenario: any): { verdict: string; reason: string } {
+  const plant = asString(scenario.plant ?? scenario.plant_name ?? scenario.subject ?? '').toLowerCase();
+  const drama = asString(scenario.drama ?? scenario.title ?? scenario.event ?? '').toLowerCase();
+  const days = asNumber(scenario.days ?? scenario.watering_days ?? scenario.elapsed_days, 0);
+  const water = asNumber(scenario.water ?? scenario.watering_ml ?? scenario.water_ml, 0);
+  const light = asNumber(scenario.light ?? scenario.lux ?? scenario.hours_of_light, 0);
+  const dramaScore = normalizeText(drama).length + (drama.includes('queen') ? 12 : 0) + (drama.includes('drama') ? 8 : 0);
+  const health = 50 + water + light * 2 - Math.abs(days - 7) * 3 + dramaScore;
+  if (health >= 90) return { verdict: 'thriving', reason: 'the drama queen houseplant is thriving' };
+  if (health >= 60) return { verdict: 'stable', reason: 'the drama queen houseplant is stable' };
+  if (health >= 30) return { verdict: 'dramatic', reason: 'the drama queen houseplant is being dramatic' };
+  return { verdict: 'wilting', reason: 'the drama queen houseplant is wilting' };
 }
 
 function main(): void {
   const raw = readInput();
-  const hash = createHash('sha256').update(raw).digest('hex');
-
-  let name = '';
-  let drama = 0;
-  const dramaLines: string[] = [];
-
-  try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    name = pick(parsed, ['name', 'plant', 'plantName', 'houseplant', 'title']);
-    const d = parsed['drama'] ?? parsed['dramaLevel'] ?? parsed['drama_level'] ?? parsed['level'];
-    if (typeof d === 'number') drama = d;
-    else if (typeof d === 'string' && d.trim()) drama = Number(d) || 0;
-    const lines = parsed['lines'] ?? parsed['dramaLines'] ?? parsed['drama_lines'] ?? parsed['quotes'];
-    if (Array.isArray(lines)) {
-      for (const l of lines) if (typeof l === 'string' && l.trim()) dramaLines.push(l.trim());
-    }
-  } catch {
-    const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    if (lines.length) {
-      name = lines[0].replace(/^#+\s*/, '');
-      for (const l of lines.slice(1)) if (l.length > 2) dramaLines.push(l);
-    }
-  }
-
-  const verdict = verdictFor(name, drama, dramaLines);
-  const out = {
+  const scenario = parseScenario(raw);
+  const { verdict, reason } = verdictFor(scenario);
+  const payload = {
     verdict,
-    plant: name,
-    drama,
-    dramaLineCount: dramaLines.length,
-    inputSha256: hash,
-    deterministic: true,
+    reason,
+    plant: asString(scenario.plant ?? scenario.plant_name ?? scenario.subject ?? 'houseplant'),
+    drama: asString(scenario.drama ?? scenario.title ?? scenario.event ?? ''),
+    days: asNumber(scenario.days ?? scenario.watering_days ?? scenario.elapsed_days, 0),
+    water: asNumber(scenario.water ?? scenario.watering_ml ?? scenario.water_ml, 0),
+    light: asNumber(scenario.light ?? scenario.lux ?? scenario.hours_of_light, 0),
+    input_sha256: sha256(raw),
   };
-
+  const json = JSON.stringify(payload, null, 2) + '\n';
+  const txt = `verdict: ${verdict}\nreason: ${reason}\nplant: ${payload.plant}\ndrama: ${payload.drama}\ndays: ${payload.days}\nwater: ${payload.water}\nlight: ${payload.light}\ninput_sha256: ${payload.input_sha256}\n`;
   if (!existsSync(outputDir)) mkdirSync(outputDir, { recursive: true });
-  writeFileSync(join(outputDir, 'result.json'), JSON.stringify(out, null, 2) + '\n');
-  writeFileSync(join(outputDir, 'verdict.txt'), verdict + '\n');
+  writeFileSync(join(outputDir, 'result.json'), json, 'utf8');
+  writeFileSync(join(outputDir, 'verdict.txt'), txt, 'utf8');
 }
 
 main();
