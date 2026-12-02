@@ -12,37 +12,34 @@ A JSON object describing the houseplant and optional care plan, e.g.:
 
 ```json
 {
-  "plant": {
-    "name": "Fernanda",
-    "species": "Nephrolepis exaltata",
-    "age_days": 420,
-    "water_ml": 350,
-    "light_hours": 8,
-    "drama_level": 9,
-    "temperature_c": 24,
-    "humidity_pct": 65,
-    "soil_ph": 6.5,
-    "fertilizer_mg": 500,
-    "leaves": 28,
-    "flowers": 2,
-    "pests": 1
-  },
+  "name": "Diva Fern",
+  "species": "Nephrolepis exaltata",
+  "mood": "dramatic",
   "care": {
-    "water_ml": 300,
-    "light_hours": 7,
-    "fertilizer_mg": 400,
-    "temperature_c": 23,
-    "humidity_pct": 60,
-    "soil_ph": 6.4
-  }
+    "water_days": 2,
+    "light": "direct sun",
+    "humidity": 25,
+    "temperature": 38,
+    "fertilizer": "too much",
+    "repot": "never"
+  },
+  "drama_events": ["wilting on cue", "drama_lines"],
+  "drama_lines": ["Look at me now"],
+  "drama_traits": ["attention-seeking"]
 }
 ```
 
-If no input file is found, the entrypoint reads piped stdin; if that is also
-unavailable it produces an empty-input verdict and exits 0 (never ENOENT).
-
 ## Output
 
-- `/output/result.json` — the verdict object.
-- `/output/verdict.txt` — a human-readable verdict.
-- `/output/sha256.txt` — sha256 of the result payload.
+- `/output/result.json` — structured verdict with drama score and classification.
+- `/output/verdict.txt` — human-readable verdict transcript.
+- `/output/sha256.txt` — SHA-256 of the verdict text.
+
+## Running
+
+```
+node main.ts
+```
+
+If no input file is present, the entrypoint reads piped stdin and otherwise
+produces an empty transcript and exits 0 without throwing.
